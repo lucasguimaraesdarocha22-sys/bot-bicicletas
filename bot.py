@@ -39,10 +39,9 @@ conversas = {}
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     conversas[chat_id] = client.chats.create(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         config=types.GenerateContentConfig(
             system_instruction=INSTRUCOES,
-            temperature=0.2,
         )
     )
     await update.message.reply_text(
@@ -57,10 +56,9 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if chat_id not in conversas:
         conversas[chat_id] = client.chats.create(
-            model="gemini-2.5-flash",
+            model="gemini-3.5-flash-lite",
             config=types.GenerateContentConfig(
                 system_instruction=INSTRUCOES,
-                temperature=0.2,
             )
         )
 
@@ -70,6 +68,7 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         resposta = conversas[chat_id].send_message(texto_usuario)
         await update.message.reply_text(resposta.text)
     except Exception as e:
+        print(f"ERRO GEMINI: {e}", flush=True)
         await update.message.reply_text("Desculpe, tive uma breve oscilação na conexão. Pode me enviar sua última mensagem novamente?")
 
 app_web = Flask(__name__)
