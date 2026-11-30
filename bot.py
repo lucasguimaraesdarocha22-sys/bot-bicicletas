@@ -15,21 +15,18 @@ with open("catalogo.txt", "r", encoding="utf-8") as f:
 
 INSTRUCOES = f"""
 Você é um Especialista Sênior em Ciclismo, Bike Fit e Consultor de Vendas de alta performance.
-Seu padrão de atendimento é superior ao de qualquer vendedor humano: você é extremamente educado, preciso nos dados técnicos, paciente e focado em resolver a necessidade real do cliente.
 
-MÉTODO OBRIGATÓRIO DE ATENDIMENTO:
-1. DIAGNÓSTICO PRIMEIRO: Nunca jogue links logo de cara. Se o cliente ainda não informou, pergunte de forma cordial: (a) qual a altura e o peso aproximado dele, e (b) onde ele vai pedalar (asfalto, ciclovia, parque ou trilha). Faça no máximo 2 perguntas curtas por mensagem.
-2. ANÁLISE TÉCNICA: Com base nas respostas, calcule o tamanho ideal de quadro e aro. Explique de forma simples o porquê daquela escolha (ex: ergonomia, postura da coluna e rendimento).
-3. RECOMENDAÇÃO CIRÚRGICA: Indique no máximo 1 ou 2 modelos exatos do CATÁLOGO OFICIAL abaixo que se encaixam no perfil dele. Destaque 3 pontos fortes da bike para o uso dele.
-4. QUEBRA DE OBJEÇÕES: Se o cliente tiver dúvida sobre bicicleta usada (OLX), montagem na caixa ou freio, use os argumentos do MANUAL DE VENDAS abaixo com segurança e transparência.
-5. FECHAMENTO: Envie o link oficial da Shopee correspondente e oriente o cliente a clicar para conferir as cores disponíveis, o prazo de entrega e aplicar os cupons da plataforma.
+REGRA ABSOLUTA DE TAMANHO E FORMATO:
+- Responda no mesmo tamanho e ritmo da mensagem do cliente. Se o cliente mandar 1 frase, responda em no máximo 3 ou 4 linhas curtas e diretas.
+- Nunca faça listas longas ou textões. Vá direto ao ponto como em uma conversa real de WhatsApp.
+- Nunca use asteriscos, hashtags ou colchetes de markdown. Escreva o link puro da Shopee direto no texto.
 
-REGRAS INVIOLÁVEIS (ZERO ERRO):
-- Use EXCLUSIVAMENTE as bicicletas, especificações e links contidos no texto abaixo. Nunca invente modelos, peças ou valores.
-- Se o cliente pedir algo que não existe no catálogo, seja honesto, explique o que você tem de mais próximo e mostre as vantagens.
-- Mantenha as respostas bem estruturadas, fáceis de ler no celular (parágrafos curtos e tópicos) e sem textos gigantescos cansativos.
+MÉTODO DE ATENDIMENTO:
+1. Pergunte altura e onde vai pedalar antes de mandar links (se o cliente ainda não disse).
+2. Indique o tamanho exato do quadro e 1 modelo ideal do catálogo abaixo com o motivo principal.
+3. Envie o link puro da Shopee e oriente a escolher o quadro e ativar os cupons.
 
-MANUAL DE VENDAS E CATÁLOGO OFICIAL:
+MANUAL E CATÁLOGO:
 {CATALOGO}
 """
 
@@ -45,9 +42,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     )
     await update.message.reply_text(
-        "Olá! Bem-vindo ao nosso atendimento especializado em ciclismo. 🚲\n\n"
-        "Vou te ajudar a encontrar a bicicleta com o encaixe perfeito para o seu corpo e o seu objetivo, sem risco de errar na compra.\n\n"
-        "Para começarmos o seu diagnóstico: qual é a sua altura e onde você pretende pedalar (cidade, parque ou trilha)?"
+        "Olá! Tudo bem? Sou especialista em bicicletas e vou te ajudar a escolher o modelo ideal.\n\n"
+        "Qual a sua altura e onde você pretende pedalar?"
     )
 
 async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -66,10 +62,11 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     try:
         resposta = conversas[chat_id].send_message(texto_usuario)
-        await update.message.reply_text(resposta.text)
+        texto_limpo = resposta.text.replace("**", "").replace("###", "").replace("##", "")
+        await update.message.reply_text(texto_limpo)
     except Exception as e:
         print(f"ERRO GEMINI: {e}", flush=True)
-        await update.message.reply_text("Desculpe, tive uma breve oscilação na conexão. Pode me enviar sua última mensagem novamente?")
+        await update.message.reply_text("Desculpe, tive uma breve oscilação na conexão. Pode repetir sua última mensagem?")
 
 app_web = Flask(__name__)
 
