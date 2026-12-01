@@ -49,6 +49,7 @@ CATÁLOGO E MANUAL DE BICICLETAS:
 client = genai.Client(api_key=GEMINI_API_KEY)
 conversas_bikes = {}
 conversas_geral = {}
+fila_gemini = asyncio.Semaphore(1)
 
 def criar_handlers(conversas_dict, instrucoes, msg_boas_vindas):
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -70,25 +71,39 @@ def criar_handlers(conversas_dict, instrucoes, msg_boas_vindas):
             )
 
         await context.bot.send_chat_action(chat_id=chat_id, action="typing")
-        try:
-            resposta = conversas_dict[chat_id].send_message(texto_usuario)
-            texto = resposta.text.replace("**", "").replace("###", "").replace("##", "")
-            
-            match_video = re.search(r'\[VIDEO:\s*([^\]]+)\]', texto)
-            video_arquivo = None
-            if match_video:
-                video_arquivo = match_video.group(1).strip()
-                texto = re.sub(r'\[VIDEO:\s*[^\]]+\]', '', texto).strip()
 
-            await update.message.reply_text(texto)
+        async with fila_gemini:
+            await context.bot.send_chat_action(chat_id=chat_id, action="typing")
+            await asyncio.sleep(4)
 
-            if video_arquivo and os.path.exists(video_arquivo):
-                await context.bot.send_chat_action(chat_id=chat_id, action="upload_video")
-                with open(video_arquivo, "rb") as vf:
-                    await update.message.reply_video(video=vf)
-        except Exception as e:
-            print(f"ERRO GEMINI: {e}", flush=True)
-            await update.message.reply_text("Desculpe, tive uma breve oscilação. Pode repetir sua mensagem?")
+            sucesso = False
+            for tentativa in range(3):
+                try:
+                    resposta = conversas_dict[chat_id].send_message(texto_usuario)
+                    texto = resposta.text.replace("**", "").replace("###", "").replace("##", "")
+                    
+                    match_video = re.search(r'\[VIDEO:\s*([^\]]+)\]', texto)
+                    video_arquivo = None
+                    if match_video:
+                        video_arquivo = match_video.group(1).strip()
+                        texto = re.sub(r'\[VIDEO:\s*[^\]]+\]', '', texto).strip()
+
+                    await update.message.reply_text(texto)
+
+                    if video_arquivo and os.path.exists(video_arquivo):
+                        await context.bot.send_chat_action(chat_id=chat_id, action="upload_video")
+                        with open(video_arquivo, "rb") as vf:
+                            await update.message.reply_video(video=vf)
+
+                    sucesso = True
+                    break
+                except Exception as e:
+                    print(f"ERRO GEMINI (Tentativa {tentativa + 1}): {e}", flush=True)
+                    await context.bot.send_chat_action(chat_id=chat_id, action="typing")
+                    await asyncio.sleep(6)
+
+            if not sucesso:
+                await update.message.reply_text("Oi! Estou finalizando um atendimento aqui e já te respondo em seguida, só um instante.")
 
     return start, responder
 
