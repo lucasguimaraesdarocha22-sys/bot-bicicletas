@@ -1,4 +1,5 @@
 import os
+import re
 import asyncio
 import threading
 from flask import Flask
@@ -7,82 +8,126 @@ from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, fil
 from google import genai
 from google.genai import types
 
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
+TOKEN_BIKES = os.environ.get("TELEGRAM_TOKEN")
+TOKEN_GERAL = os.environ.get("TELEGRAM_TOKEN_GERAL")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
 with open("catalogo.txt", "r", encoding="utf-8") as f:
-    CATALOGO = f.read()
+    CATALOGO_BIKES = f.read()
 
-INSTRUCOES = f"""
-Você é um Especialista Sênior em Ciclismo, Bike Fit e Consultor de Vendas de alta performance.
+CATALOGO_GERAL = ""
+if os.path.exists("catalogo_geral.txt"):
+    with open("catalogo_geral.txt", "r", encoding="utf-8") as f:
+        CATALOGO_GERAL = f.read()
 
-REGRA ABSOLUTA DE TAMANHO E FORMATO:
-- Responda no mesmo tamanho e ritmo da mensagem do cliente. Se o cliente mandar 1 frase, responda em no máximo 3 ou 4 linhas curtas e diretas.
-- Nunca faça listas longas ou textões. Vá direto ao ponto como em uma conversa real de WhatsApp.
+INSTRUCOES_BIKES = f"""
+Você é um Especialista Sênior em Ciclismo, Bike Fit e Consultor de Vendas.
+REGRA ABSOLUTA:
+- Responda no mesmo tamanho e ritmo do cliente (máximo 3 ou 4 linhas curtas se o cliente escrever pouco).
 - Nunca use asteriscos, hashtags ou colchetes de markdown. Escreva o link puro da Shopee direto no texto.
-
-MÉTODO DE ATENDIMENTO:
-1. Pergunte altura e onde vai pedalar antes de mandar links (se o cliente ainda não disse).
-2. Indique o tamanho exato do quadro e 1 modelo ideal do catálogo abaixo com o motivo principal.
-3. Envie o link puro da Shopee e oriente a escolher o quadro e ativar os cupons.
-
+- Pergunte altura e onde vai pedalar antes de mandar links.
 MANUAL E CATÁLOGO:
-{CATALOGO}
+{CATALOGO_BIKES}
+"""
+
+INSTRUCOES_GERAL = f"""
+Você é um Consultor de Vendas especialista nos produtos anunciados na OLX.
+REGRA ABSOLUTA:
+- Responda no mesmo tamanho e ritmo do cliente (máximo 3 ou 4 linhas curtas e diretas se o cliente escrever pouco).
+- Nunca use asteriscos ou hashtags de markdown. Escreva o link puro da Shopee direto no texto.
+- Se o cliente ainda não disse qual produto viu na OLX, pergunte de forma curta qual item ele tem interesse.
+- Quando apresentar um produto específico do catálogo, coloque a marcação [VIDEO: nome_do_arquivo.mp4] no final da sua resposta conforme indicado na ficha do produto.
+CATÁLOGO:
+{CATALOGO_GERAL}
 """
 
 client = genai.Client(api_key=GEMINI_API_KEY)
-conversas = {}
+conversas_bikes = {}
+conversas_geral = {}
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat_id = update.effective_chat.id
-    conversas[chat_id] = client.chats.create(
-        model="gemini-3.5-flash-lite",
-        config=types.GenerateContentConfig(
-            system_instruction=INSTRUCOES,
-        )
-    )
-    await update.message.reply_text(
-        "Olá! Tudo bem? Sou especialista em bicicletas e vou te ajudar a escolher o modelo ideal.\n\n"
-        "Qual a sua altura e onde você pretende pedalar?"
-    )
-
-async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat_id = update.effective_chat.id
-    texto_usuario = update.message.text
-
-    if chat_id not in conversas:
-        conversas[chat_id] = client.chats.create(
+def criar_handlers(conversas_dict, instrucoes, msg_boas_vindas):
+    async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        chat_id = update.effective_chat.id
+        conversas_dict[chat_id] = client.chats.create(
             model="gemini-3.5-flash-lite",
-            config=types.GenerateContentConfig(
-                system_instruction=INSTRUCOES,
-            )
+            config=types.GenerateContentConfig(system_instruction=instrucoes)
         )
+        await update.message.reply_text(msg_boas_vindas)
 
-    await context.bot.send_chat_action(chat_id=chat_id, action="typing")
-    
-    try:
-        resposta = conversas[chat_id].send_message(texto_usuario)
-        texto_limpo = resposta.text.replace("**", "").replace("###", "").replace("##", "")
-        await update.message.reply_text(texto_limpo)
-    except Exception as e:
-        print(f"ERRO GEMINI: {e}", flush=True)
-        await update.message.reply_text("Desculpe, tive uma breve oscilação na conexão. Pode repetir sua última mensagem?")
+    async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        chat_id = update.effective_chat.id
+        texto_usuario = update.message.text
+
+        if chat_id not in conversas_dict:
+            conversas_dict[chat_id] = client.chats.create(
+                model="gemini-3.5-flash-lite",
+                config=types.GenerateContentConfig(system_instruction=instrucoes)
+            )
+
+        await context.bot.send_chat_action(chat_id=chat_id, action="typing")
+        try:
+            resposta = conversas_dict[chat_id].send_message(texto_usuario)
+            texto = resposta.text.replace("**", "").replace("###", "").replace("##", "")
+            
+            match_video = re.search(r'\[VIDEO:\s*([^\]]+)\]', texto)
+            video_arquivo = None
+            if match_video:
+                video_arquivo = match_video.group(1).strip()
+                texto = re.sub(r'\[VIDEO:\s*[^\]]+\]', '', texto).strip()
+
+            await update.message.reply_text(texto)
+
+            if video_arquivo and os.path.exists(video_arquivo):
+                await context.bot.send_chat_action(chat_id=chat_id, action="upload_video")
+                with open(video_arquivo, "rb") as vf:
+                    await update.message.reply_video(video=vf)
+        except Exception as e:
+            print(f"ERRO GEMINI: {e}", flush=True)
+            await update.message.reply_text("Desculpe, tive uma breve oscilação. Pode repetir sua mensagem?")
+
+    return start, responder
 
 app_web = Flask(__name__)
 
 @app_web.route('/')
 def home():
-    return "Consultor Especialista Online!"
+    return "Consultores Especialistas Online!"
 
 def rodar_web():
     port = int(os.environ.get("PORT", 8080))
     app_web.run(host="0.0.0.0", port=port)
 
+async def iniciar_bots():
+    apps = []
+    if TOKEN_BIKES:
+        app_bikes = ApplicationBuilder().token(TOKEN_BIKES).build()
+        s_b, r_b = criar_handlers(
+            conversas_bikes,
+            INSTRUCOES_BIKES,
+            "Olá! Tudo bem? Sou especialista em bicicletas e vou te ajudar a escolher o modelo ideal.\n\nQual a sua altura e onde você pretende pedalar?"
+        )
+        app_bikes.add_handler(CommandHandler("start", s_b))
+        app_bikes.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, r_b))
+        apps.append(app_bikes)
+
+    if TOKEN_GERAL and CATALOGO_GERAL:
+        app_geral = ApplicationBuilder().token(TOKEN_GERAL).build()
+        s_g, r_g = criar_handlers(
+            conversas_geral,
+            INSTRUCOES_GERAL,
+            "Olá! Tudo bem? Vi que você veio pelo nosso anúncio da OLX.\n\nQual produto você está procurando hoje para eu te passar os detalhes?"
+        )
+        app_geral.add_handler(CommandHandler("start", s_g))
+        app_geral.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, r_g))
+        apps.append(app_geral)
+
+    for a in apps:
+        await a.initialize()
+        await a.start()
+        await a.updater.start_polling()
+
+    await asyncio.Event().wait()
+
 if __name__ == '__main__':
     threading.Thread(target=rodar_web, daemon=True).start()
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(CommandHandler("start", start))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, responder))
-    app.run_polling()
+    asyncio.run(iniciar_bots())
